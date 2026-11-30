@@ -1,14 +1,15 @@
-"""One contract per responsibility: a `Channel` turns a message into the body one service accepts, a `Transport` carries it there and says whether to try again."""
+"""One contract per responsibility: a `Channel` turns a message into the body one service accepts, a `Transport` carries it there and says whether to try again. `Event` is the envelope the platform hands the plugin."""
 
 from __future__ import annotations
 
 from abc import ABC, abstractmethod
-from typing import TYPE_CHECKING
+from collections.abc import Mapping
+from typing import TYPE_CHECKING, Any
 
 if TYPE_CHECKING:
-    from action_platform.abc import Event
-
     from apx_notify.message import Message
+
+Event = Mapping[str, Any]
 
 
 class Channel(ABC):

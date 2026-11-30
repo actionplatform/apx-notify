@@ -5,13 +5,15 @@ from hashlib import sha256
 from pathlib import Path
 from tempfile import TemporaryDirectory
 
-from action_platform.abc import Event
 from action_platform.core.exception import ActionPlatformError
-from action_platform.plugins import Loaded, Plugins, PluginState, registry
+from action_platform.plugins import Loaded, Plugins, PluginState
 
 from apx_notify import NotifyPlugin
+from apx_notify.sample import sample
 from apx_notify.transport import Refused, Unavailable
 from tests.fake import FakeTransport
+
+URL = "https://ap.test/approvals/r1"
 
 
 class Values:
@@ -22,18 +24,13 @@ class Values:
         return self.values.get(key, default)
 
 
-def event(kind="deployment.succeeded", project="shop", **payload):
-    return Event(
-        kind,
-        "acme",
-        project,
-        "api",
-        actor="ana",
-        payload={"stage": "prod", "version": "1.2.0", "target": "app", **payload},
-        url="https://ap.test/projects/p1/apps/a1/deployments",
-        id="e1",
-        at="2026-11-24T20:00:00+00:00",
-    )
+def event(kind="approval.requested", project="shop"):
+    found = sample(kind)
+    found["id"] = "e1"
+    found["project"] = {**found["project"], "slug": project}
+    found["request"] = {**found["request"], "url": URL}
+
+    return found
 
 
 ALL = {
@@ -60,18 +57,28 @@ class RoutesTest(unittest.TestCase):
         )
         self.assertEqual(self.plugin.routes(event(), Values({})), [])
 
-    def test_started_and_verified_are_opt_in(self):
+    def test_every_approval_kind_is_sent_by_default_and_events_narrow_it(self):
         slack = {"slack_url": ALL["slack_url"]}
 
-        for kind in ("deployment.started", "deployment.verified"):
-            self.assertEqual(self.plugin.routes(event(kind), Values(slack)), [])
+        for kind in (
+            "approval.requested",
+            "approval.decided",
+            "approval.expiring",
+            "approval.cancelled",
+        ):
+            self.assertEqual(self.plugin.routes(event(kind), Values(slack)), ["slack"])
 
-        chosen = {**slack, "events": "deployment.started, deployment.failed"}
+        chosen = {**slack, "events": "approval.requested, approval.expiring"}
 
+        self.assertEqual(self.plugin.routes(event(), Values(chosen)), ["slack"])
         self.assertEqual(
-            self.plugin.routes(event("deployment.started"), Values(chosen)), ["slack"]
+            self.plugin.routes(event("approval.decided"), Values(chosen)), []
         )
-        self.assertEqual(self.plugin.routes(event(), Values(chosen)), [])
+
+    def test_an_unknown_kind_goes_nowhere(self):
+        found = {**event(), "kind": "deployment.succeeded"}
+
+        self.assertEqual(self.plugin.routes(found, Values(ALL)), [])
 
     def test_projects_filter_by_slug(self):
         only = {"slack_url": ALL["slack_url"], "projects": "shop,blog"}
@@ -96,51 +103,53 @@ class DeliverTest(unittest.TestCase):
         return body, headers
 
     def test_slack_gets_a_linked_title_and_the_lines(self):
-        body, _ = self.sent("slack", event("deployment.failed", error="boom <x>"))
+        found = event()
+        found["request"]["title"] = "Deploy <api> & co"
+        body, _ = self.sent("slack", found)
+        lines = body["text"].splitlines()
 
         self.assertEqual(
-            body["text"].splitlines()[0],
-            "*<https://ap.test/projects/p1/apps/a1/deployments|Deploy of 1.2.0 of shop/api to prod failed>*",
+            lines[0], f"*<{URL}|Approval needed: Deploy &lt;api&gt; &amp; co>*"
         )
-        self.assertIn("boom &lt;x&gt;", body["text"])
+        self.assertIn("Nothing is approved from this message", lines[-1])
         self.assertFalse(body["unfurl_links"])
 
     def test_discord_gets_an_embed_and_never_pings(self):
-        body, _ = self.sent("discord")
+        body, _ = self.sent("discord", event("approval.decided"))
 
         embed = body["embeds"][0]
-        self.assertEqual(embed["title"], "Deployed 1.2.0 of shop/api to prod")
-        self.assertEqual(
-            embed["url"], "https://ap.test/projects/p1/apps/a1/deployments"
-        )
+        self.assertEqual(embed["title"], "Approved: Deploy api 1.4.0 to prod")
+        self.assertEqual(embed["url"], URL)
+        self.assertIn("Ana approved it: a sample note", embed["description"])
         self.assertEqual(body["allowed_mentions"], {"parse": []})
 
     def test_teams_gets_an_adaptive_card_with_a_link(self):
-        body, _ = self.sent("teams")
+        body, _ = self.sent("teams", event("approval.expiring"))
 
         attachment = body["attachments"][0]
         self.assertEqual(
             attachment["contentType"], "application/vnd.microsoft.card.adaptive"
         )
         card = attachment["content"]
-        self.assertEqual(card["body"][0]["text"], "Deployed 1.2.0 of shop/api to prod")
         self.assertEqual(
-            card["actions"][0]["url"], "https://ap.test/projects/p1/apps/a1/deployments"
+            card["body"][0]["text"], "Approval expiring soon: Deploy api 1.4.0 to prod"
+        )
+        self.assertEqual(
+            card["actions"], [{"type": "Action.OpenUrl", "title": "Open", "url": URL}]
         )
 
     def test_the_webhook_gets_the_envelope_signed(self):
-        self.plugin.deliver(event(), "webhook", Values(ALL))
+        self.plugin.deliver(event("approval.cancelled"), "webhook", Values(ALL))
         _, _, body, headers = self.transport.sent[-1]
         raw = json.dumps(body, separators=(",", ":"), sort_keys=True).encode()
         expected = "sha256=" + hmac.new(b"s3cret", raw, sha256).hexdigest()
 
         self.assertEqual(headers["X-AP-Signature-256"], expected)
-        self.assertEqual(headers["X-AP-Event"], "deployment.succeeded")
+        self.assertEqual(headers["X-AP-Event"], "approval.cancelled")
         self.assertEqual(headers["X-AP-Delivery"], "e1")
-        self.assertEqual(
-            (body["kind"], body["organization"], body["project"]),
-            ("deployment.succeeded", "acme", "shop"),
-        )
+        self.assertEqual(body["kind"], "approval.cancelled")
+        self.assertEqual(body["organization"]["slug"], "sample-org")
+        self.assertEqual(body["request"]["url"], URL)
 
     def test_a_webhook_without_a_secret_is_refused(self):
         unsigned = {k: v for k, v in ALL.items() if k != "webhook_secret"}
@@ -169,20 +178,50 @@ class DeliverTest(unittest.TestCase):
 
 
 class RegistryTest(unittest.TestCase):
-    def test_the_core_sees_a_plugin_that_takes_events(self):
+    def test_every_url_and_the_secret_are_sealed_options(self):
         with TemporaryDirectory() as tmp:
             plugins = Plugins(
                 [Loaded(NotifyPlugin(), "apx-notify", "0.1.0")],
                 PluginState(file=Path(tmp) / "plugins.json"),
             )
-            registry._current = plugins
-            self.addCleanup(registry.reset)
-
-            self.assertEqual([r.slug for r in plugins.listeners()], ["notify"])
             row = plugins.rows()[0]
 
-        self.assertTrue(row["events"])
+        self.assertEqual(row["slug"], "notify")
         self.assertEqual(
             {o["key"] for o in row["options"] if o["kind"] == "secret"},
             {"slack_url", "discord_url", "teams_url", "webhook_url", "webhook_secret"},
         )
+
+
+class MarkdownTest(unittest.TestCase):
+    def setUp(self):
+        self.transport = FakeTransport()
+        self.plugin = NotifyPlugin(self.transport)
+
+    def phished(self):
+        found = event("approval.decided")
+        found["decisions"] = [
+            {
+                "name": "Bia",
+                "decision": "rejected",
+                "note": "[re-approve](https://x.test)",
+            }
+        ]
+
+        return found
+
+    def test_discord_shows_a_note_as_text_not_a_link(self):
+        self.plugin.deliver(self.phished(), "discord", Values(ALL))
+        description = self.transport.sent[-1][2]["embeds"][0]["description"]
+
+        self.assertIn(r"\[re\-approve\]\(https://x.test\)", description)
+        self.assertNotIn("](https://x.test)", description)
+
+    def test_teams_shows_a_note_as_text_not_a_link(self):
+        self.plugin.deliver(self.phished(), "teams", Values(ALL))
+        card = self.transport.sent[-1][2]["attachments"][0]["content"]
+        texts = [block["text"] for block in card["body"]]
+
+        self.assertTrue(any("[re-approve]" in text for text in texts))
+        self.assertFalse(any("](https://x.test)" in text for text in texts))
+        self.assertEqual([a["url"] for a in card["actions"]], [URL])

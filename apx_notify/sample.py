@@ -3,63 +3,65 @@
 from __future__ import annotations
 
 import uuid
-from datetime import datetime, timezone
+from datetime import datetime, timedelta, timezone
+from typing import Any
 
-from action_platform.abc import Event
+from apx_notify.spec import KINDS
 
-PAYLOADS = {
-    "release.created": {
-        "tag": "v1.4.0",
-        "version": "1.4.0",
-        "name": "Sample release",
-        "prerelease": False,
-        "changelog": "### Features\n- a sample change",
-    },
-    "deployment.started": {"stage": "prod", "version": "1.4.0", "executor": "platform"},
-    "deployment.succeeded": {
-        "target": "app",
-        "stage": "prod",
-        "version": "1.4.0",
-        "executor": "platform",
-        "status": "success",
-    },
-    "deployment.failed": {
-        "target": "app",
-        "stage": "prod",
-        "version": "1.4.0",
-        "executor": "platform",
-        "status": "failure",
-        "error": "sample: the health check did not answer",
-    },
-    "deployment.verified": {
-        "target": "app",
-        "stage": "prod",
-        "version": "1.4.0",
-        "executor": "platform",
-        "status": "verified",
-    },
-    "readiness.blocked": {
-        "tag": "v1.4.0",
-        "stage": "prod",
-        "checks": [
-            {"id": "sample.check", "detail": "a sample failure", "fix": "nothing to do"}
-        ],
-    },
-    "ci.failed": {"tag": "v1.4.0", "run": 42, "name": "publish", "status": "failure"},
+STATUS = {
+    "approval.requested": "pending",
+    "approval.decided": "approved",
+    "approval.expiring": "pending",
+    "approval.cancelled": "cancelled",
 }
 
 
-def sample(kind: str) -> Event:
-    if kind not in PAYLOADS:
-        raise ValueError(f"{kind}: one of {', '.join(PAYLOADS)}")
+def sample(kind: str) -> dict[str, Any]:
+    if kind not in KINDS:
+        raise ValueError(f"{kind}: one of {', '.join(KINDS)}")
 
-    return Event(
-        kind,
-        "sample-org",
-        "sample-project",
-        "sample-app",
-        actor="apx-notify test",
-        payload=PAYLOADS[kind],
-        id=str(uuid.uuid4()),
-        at=datetime.now(timezone.utc).isoformat(timespec="seconds"),
-    )
+    moment = datetime.now(timezone.utc).replace(tzinfo=None, microsecond=0)
+    decided = kind == "approval.decided"
+
+    return {
+        "id": str(uuid.uuid4()),
+        "kind": kind,
+        "at": moment.isoformat() + "Z",
+        "organization": {"id": "sample-org-id", "slug": "sample-org"},
+        "project": {"id": "sample-project-id", "name": "Shop", "slug": "shop"},
+        "app": {"id": "sample-app-id", "name": "api"},
+        "request": {
+            "id": "sample-request-id",
+            "kind": "deploy",
+            "action": "deploy_critical",
+            "title": "Deploy api 1.4.0 to prod",
+            "status": STATUS[kind],
+            "scope": "prod",
+            "criticality": "critical",
+            "version": "1.4.0",
+            "required": 1,
+            "approvals": 1 if decided else 0,
+            "expires_at": (moment + timedelta(hours=2)).isoformat() + "Z",
+            "reason": "a newer release was cut"
+            if kind == "approval.cancelled"
+            else None,
+            "url": "https://platform.example.com/approvals/sample-request-id",
+        },
+        "requested_by": {
+            "user_id": "sample-user",
+            "name": "apx-notify test",
+            "agent": False,
+            "via": "web",
+        },
+        "approvers": [{"user_id": "sample-approver", "name": "Ana"}],
+        "decisions": [
+            {
+                "user_id": "sample-approver",
+                "name": "Ana",
+                "decision": "approved",
+                "note": "a sample note",
+            }
+        ]
+        if decided
+        else [],
+    }

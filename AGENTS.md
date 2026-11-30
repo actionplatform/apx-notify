@@ -4,7 +4,7 @@ Rules an AI agent (or a new contributor) follows in this repository.
 
 ## What this is
 
-An Action Platform plugin (`apx-notify`, slug `notify`) built from [apx-example](https://github.com/actionplatform/apx-example): the hosted platform hands it an organization's events (`Plugin.routes`, `Plugin.deliver`) and it posts them to Slack, Discord, Microsoft Teams or a signed webhook. The contract is apx-example's `SPEC.md` and the core's [writing a plugin](https://github.com/actionplatform/action-platform/blob/master/docs/contribute_plugins.md#events).
+An Action Platform plugin (`apx-notify`, slug `notify`) built from [apx-example](https://github.com/actionplatform/apx-example): the hosted platform hands it an organization's approval events (`Plugin.routes`, `Plugin.deliver`, the envelope as a mapping) and it posts them to Slack, Discord, Microsoft Teams or a signed webhook. The contract is apx-example's `SPEC.md`, the core's [writing a plugin](https://github.com/actionplatform/action-platform/blob/master/docs/contribute_plugins.md) and [approvals](https://github.com/actionplatform/action-platform/blob/master/docs/concept_approvals.md).
 
 ## Code
 

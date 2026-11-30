@@ -1,12 +1,12 @@
 [project]
 name = "apx-notify"
 version = "0.0.0"
-description = "Action Platform plugin: an organization's releases, deploys, readiness verdicts and failed release builds posted to Slack, Discord, Microsoft Teams or a signed webhook."
+description = "Action Platform plugin: an organization's approval requests and their outcome posted to Slack, Discord, Microsoft Teams or a signed webhook."
 readme = "README.md"
 license = "Apache-2.0"
 requires-python = ">=3.11"
 authors = [{ name = "Action Platform", email = "cloud@actionplatform.io" }]
-dependencies = ["action-platform>=0.34"]
+dependencies = ["action-platform>=0.62"]
 
 [project.urls]
 Repository = "https://github.com/actionplatform/apx-notify"

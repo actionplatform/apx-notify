@@ -35,7 +35,7 @@ def test(
         envvar="APX_NOTIFY_SECRET",
         help="The signing secret, for the webhook route.",
     ),
-    kind: str = typer.Option("deployment.succeeded", help="The event kind to send."),
+    kind: str = typer.Option("approval.requested", help="The event kind to send."),
 ) -> None:
     """Send a sample event to a webhook and say whether it arrived."""
     channel = CHANNELS.get(route)
@@ -48,7 +48,11 @@ def test(
             "the webhook route needs --secret or APX_NOTIFY_SECRET"
         )
 
-    event = sample(kind)
+    try:
+        event = sample(kind)
+    except ValueError as e:
+        raise typer.BadParameter(str(e))
+
     body = channel.body(compose(event), event)
 
     try:

@@ -134,7 +134,7 @@ class HttpsTest(unittest.TestCase):
 
         result = CliRunner().invoke(
             app,
-            ["test", "webhook", "--kind", "release.created"],
+            ["test", "webhook", "--kind", "approval.decided"],
             env={"APX_NOTIFY_URL": self.url, "APX_NOTIFY_SECRET": "s"},
         )
 
@@ -142,4 +142,18 @@ class HttpsTest(unittest.TestCase):
         self.assertIn("webhook: delivered (200)", result.output)
         _, headers, body = Receiver.seen[0]
         self.assertTrue(headers["X-AP-Signature-256"].startswith("sha256="))
-        self.assertEqual(json.loads(body)["kind"], "release.created")
+        self.assertEqual(json.loads(body)["kind"], "approval.decided")
+
+    def test_the_cli_refuses_a_kind_it_cannot_send(self):
+        from typer.testing import CliRunner
+
+        from apx_notify.cli import app
+
+        result = CliRunner().invoke(
+            app,
+            ["test", "slack", "--kind", "release.created"],
+            env={"APX_NOTIFY_URL": self.url},
+        )
+
+        self.assertEqual(result.exit_code, 2)
+        self.assertEqual(Receiver.seen, [])
