@@ -3,7 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import datetime, timezone
 from typing import Any, Literal
 
 from apx_notify.abc import Event
@@ -44,6 +44,9 @@ def _when(value: Any) -> str:
         moment = datetime.fromisoformat(str(value).removesuffix("Z"))
     except ValueError:
         return _clip(value)
+
+    if moment.tzinfo is not None:
+        moment = moment.astimezone(timezone.utc)
 
     return f"{moment:%Y-%m-%d %H:%M} UTC"
 

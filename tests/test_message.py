@@ -41,6 +41,11 @@ class ComposeTest(unittest.TestCase):
             ],
         )
 
+    def test_an_offset_expiry_is_shown_in_utc(self):
+        message = compose(event(expires_at="2026-11-30T16:05:00+02:00"))
+
+        self.assertIn("Expires 2026-11-30 14:05 UTC", message.lines)
+
     def test_an_agent_session_is_named_as_such(self):
         found = event()
         found["requested_by"] = {"name": "Caio", "agent": True, "via": "mcp"}
