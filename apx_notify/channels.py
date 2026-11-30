@@ -12,6 +12,7 @@ from apx_notify.message import Message
 
 COLORS = {"good": 0x2EB67D, "bad": 0xE01E5A, "info": 0x4A90D9}
 TEAMS_COLORS = {"good": "Good", "bad": "Attention", "info": "Accent"}
+MARKDOWN = set("\\`*_~|>[]()#-")
 
 
 def _json(data: Any) -> bytes:
@@ -20,6 +21,14 @@ def _json(data: Any) -> bytes:
 
 def _slack_escape(text: str) -> str:
     return text.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;")
+
+
+def _markdown_escape(text: str) -> str:
+    return "".join(f"\\{c}" if c in MARKDOWN else c for c in text)
+
+
+def _unlinked(text: str) -> str:
+    return text.replace("](", "]\u200b(")
 
 
 class Slack(Channel):
@@ -41,10 +50,10 @@ class Discord(Channel):
     name = "discord"
 
     def body(self, message: Message, event: Event) -> bytes:
-        lines = list(message.lines)
+        lines = [_markdown_escape(line) for line in message.lines]
         lines += [f"[{label}]({url})" for label, url in message.links]
         embed: dict[str, Any] = {
-            "title": message.title[:256],
+            "title": _markdown_escape(message.title)[:256],
             "description": "\n".join(lines)[:4000],
             "color": COLORS[message.tone],
         }
@@ -62,7 +71,7 @@ class Teams(Channel):
         blocks: list[dict[str, Any]] = [
             {
                 "type": "TextBlock",
-                "text": message.title,
+                "text": _unlinked(message.title),
                 "weight": "Bolder",
                 "size": "Medium",
                 "color": TEAMS_COLORS[message.tone],
@@ -70,7 +79,12 @@ class Teams(Channel):
             }
         ]
         blocks += [
-            {"type": "TextBlock", "text": line, "wrap": True, "spacing": "Small"}
+            {
+                "type": "TextBlock",
+                "text": _unlinked(line),
+                "wrap": True,
+                "spacing": "Small",
+            }
             for line in message.lines
         ]
         actions = [

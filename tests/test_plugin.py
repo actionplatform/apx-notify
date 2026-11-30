@@ -191,3 +191,37 @@ class RegistryTest(unittest.TestCase):
             {o["key"] for o in row["options"] if o["kind"] == "secret"},
             {"slack_url", "discord_url", "teams_url", "webhook_url", "webhook_secret"},
         )
+
+
+class MarkdownTest(unittest.TestCase):
+    def setUp(self):
+        self.transport = FakeTransport()
+        self.plugin = NotifyPlugin(self.transport)
+
+    def phished(self):
+        found = event("approval.decided")
+        found["decisions"] = [
+            {
+                "name": "Bia",
+                "decision": "rejected",
+                "note": "[re-approve](https://x.test)",
+            }
+        ]
+
+        return found
+
+    def test_discord_shows_a_note_as_text_not_a_link(self):
+        self.plugin.deliver(self.phished(), "discord", Values(ALL))
+        description = self.transport.sent[-1][2]["embeds"][0]["description"]
+
+        self.assertIn(r"\[re\-approve\]\(https://x.test\)", description)
+        self.assertNotIn("](https://x.test)", description)
+
+    def test_teams_shows_a_note_as_text_not_a_link(self):
+        self.plugin.deliver(self.phished(), "teams", Values(ALL))
+        card = self.transport.sent[-1][2]["attachments"][0]["content"]
+        texts = [block["text"] for block in card["body"]]
+
+        self.assertTrue(any("[re-approve]" in text for text in texts))
+        self.assertFalse(any("](https://x.test)" in text for text in texts))
+        self.assertEqual([a["url"] for a in card["actions"]], [URL])
