@@ -24,7 +24,7 @@ class LiveTest(unittest.TestCase):
             webhook_secret=os.environ.get("APX_NOTIFY_LIVE_WEBHOOK_SECRET", "live"),
         )
         plugin = NotifyPlugin()
-        event = sample("deployment.succeeded")
+        event = sample("approval.requested")
 
         for route in plugin.routes(event, options):
             plugin.deliver(event, route, options)

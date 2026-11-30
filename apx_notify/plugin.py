@@ -7,27 +7,21 @@ from typing import TYPE_CHECKING
 from action_platform.abc import Option, Plugin, Surface
 
 from apx_notify import cli
-from apx_notify.abc import Transport
+from apx_notify.abc import Event, Transport
 from apx_notify.channels import CHANNELS
 from apx_notify.message import compose
-from apx_notify.spec import DEFAULT_EVENTS, Settings
+from apx_notify.spec import KINDS, Settings
 from apx_notify.transport import Https, Refused
 
 if TYPE_CHECKING:
-    from action_platform.abc import Event
     from action_platform.plugins import Options
-
-KINDS = (
-    "release.created, deployment.started, deployment.succeeded, deployment.failed, "
-    "deployment.verified, readiness.blocked, ci.failed"
-)
 
 
 class NotifyPlugin(Plugin):
     slug = "notify"
     name = "Notifications"
-    description = "Tell Slack, Discord, Microsoft Teams or a signed webhook when a release is cut, a deploy succeeds or fails, readiness blocks a release or CI fails on a release tag"
-    min_core = "0.34"
+    description = "Tell Slack, Discord, Microsoft Teams or a signed webhook when an approval is requested, decided, about to expire or cancelled; each message links to the request"
+    min_core = "0.62"
     needs = [
         "net: the webhook URLs the organization sets (hooks.slack.com, discord.com, the Teams workflow's host, its own endpoint); public addresses only",
         "env: APX_NOTIFY_ALLOW_PRIVATE=1 on the worker lets a webhook reach a private or loopback address (self-hosted platforms)",
@@ -68,7 +62,7 @@ class NotifyPlugin(Plugin):
         Option(
             "events",
             "Events",
-            help=f"Comma-separated, from: {KINDS}. Empty sends {', '.join(DEFAULT_EVENTS)}.",
+            help=f"Comma-separated, from: {', '.join(KINDS)}. Empty sends them all.",
         ),
         Option(
             "projects",
@@ -101,4 +95,4 @@ class NotifyPlugin(Plugin):
         body = channel.body(compose(event), event)
         headers = channel.headers(body, event, settings.secret)
         self.transport.post(route, url, body, headers)
-        self.logger.info(f"notify: {event.kind} sent to {route}")
+        self.logger.info(f"notify: {event.get('kind')} sent to {route}")

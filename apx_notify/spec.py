@@ -5,17 +5,17 @@ from __future__ import annotations
 from dataclasses import dataclass
 from typing import TYPE_CHECKING, Any
 
+from apx_notify.abc import Event
+
 if TYPE_CHECKING:
-    from action_platform.abc import Event
     from action_platform.plugins import Options
 
 ROUTES = ("slack", "discord", "teams", "webhook")
-DEFAULT_EVENTS = (
-    "release.created",
-    "deployment.succeeded",
-    "deployment.failed",
-    "readiness.blocked",
-    "ci.failed",
+KINDS = (
+    "approval.requested",
+    "approval.decided",
+    "approval.expiring",
+    "approval.cancelled",
 )
 
 
@@ -26,6 +26,12 @@ def _names(value: Any) -> tuple[str, ...]:
     items = value if isinstance(value, (list, tuple)) else str(value).split(",")
 
     return tuple(dict.fromkeys(i.strip() for i in items if str(i).strip()))
+
+
+def project_of(event: Event) -> str:
+    project = event.get("project")
+
+    return str(project.get("slug") or "") if isinstance(project, dict) else ""
 
 
 @dataclass(frozen=True)
@@ -43,15 +49,15 @@ class Settings:
                 for route in ROUTES
             },
             secret=str(options.get("webhook_secret") or ""),
-            events=_names(options.get("events")) or DEFAULT_EVENTS,
+            events=_names(options.get("events")) or KINDS,
             projects=_names(options.get("projects")),
         )
 
     def wants(self, event: Event) -> bool:
-        if event.kind not in self.events:
+        if event.get("kind") not in self.events:
             return False
 
-        return not self.projects or event.project in self.projects
+        return not self.projects or project_of(event) in self.projects
 
     def routes(self, event: Event) -> list[str]:
         if not self.wants(event):

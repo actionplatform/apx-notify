@@ -5,13 +5,10 @@ from __future__ import annotations
 import hashlib
 import hmac
 import json
-from typing import TYPE_CHECKING, Any
+from typing import Any
 
-from apx_notify.abc import Channel
+from apx_notify.abc import Channel, Event
 from apx_notify.message import Message
-
-if TYPE_CHECKING:
-    from action_platform.abc import Event
 
 COLORS = {"good": 0x2EB67D, "bad": 0xE01E5A, "info": 0x4A90D9}
 TEAMS_COLORS = {"good": "Good", "bad": "Attention", "info": "Accent"}
@@ -114,12 +111,12 @@ class Webhook(Channel):
     name = "webhook"
 
     def body(self, message: Message, event: Event) -> bytes:
-        return _json(event.as_dict())
+        return _json(dict(event))
 
     def headers(self, body: bytes, event: Event, secret: str) -> dict[str, str]:
         return {
-            "X-AP-Event": event.kind,
-            "X-AP-Delivery": event.id,
+            "X-AP-Event": str(event.get("kind") or ""),
+            "X-AP-Delivery": str(event.get("id") or ""),
             "X-AP-Signature-256": signature(secret, body),
         }
 
